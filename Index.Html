@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Parqueadero Arrayanes</title>
+
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+
+<style>
+body { font-family: Arial; background:#0f172a; color:white; margin:0;}
+header { background:#1e293b; padding:15px; text-align:center;}
+.container { padding:15px;}
+input,button{width:100%;padding:10px;margin:5px 0;border-radius:8px;border:none;}
+button{background:#22c55e;color:white;font-weight:bold;}
+.card{background:#1e293b;padding:10px;margin-top:10px;border-radius:10px;}
+.modal{
+ position:fixed; top:0; left:0;
+ width:100%; height:100%;
+ background:rgba(0,0,0,0.8);
+ display:none;
+}
+.modal-content{
+ background:#1e293b;
+ margin:20% auto;
+ padding:20px;
+ width:90%;
+ border-radius:10px;
+}
+</style>
+</head>
+
+<body>
+
+<header>Parqueadero Arrayanes</header>
+
+<div class="container">
+
+<h3>Registro</h3>
+
+<input id="nombre" placeholder="Nombre">
+<input id="placa" placeholder="Placa">
+<input id="telefono" placeholder="Teléfono">
+<input id="torre" placeholder="Torre">
+<input id="apto" placeholder="Apartamento">
+<input id="guardaIngreso" placeholder="Guarda ingreso">
+<input id="valorHora" placeholder="Valor hora">
+
+<button onclick="registrar()">Registrar</button>
+
+<h3>Vehículos activos</h3>
+<div id="activos"></div>
+
+</div>
+
+<!-- MODAL SALIDA -->
+<div class="modal" id="modalSalida">
+  <div class="modal-content">
+    <h3>Salida vehículo</h3>
+
+    <div id="infoSalida"></div>
+
+    <input id="guardaSalidaInput" placeholder="Nombre guarda salida">
+
+    <button onclick="confirmarSalida()">Confirmar salida</button>
+    <button onclick="cerrarModal()">Cancelar</button>
+
+    <div id="opciones" style="display:none;">
+      <button onclick="imprimir()">🖨️ Imprimir</button>
+      <button onclick="whatsapp()">📲 WhatsApp</button>
+    </div>
+
+  </div>
+</div>
+
+<script>
+
+// 🔥 CONFIG FIREBASE
+const firebaseConfig = {
+  apiKey: "AIzaSyDNQ6ndvWI3iXBBeYWLbvxaPqIAt9V5KmA",
+  authDomain: "arrayanes-e9ae4.firebaseapp.com",
+  databaseURL: "https://arrayanes-e9ae4-default-rtdb.firebaseio.com/"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+let registros=[];
+let actual=null;
+
+// 🔥 TIEMPO REAL
+db.ref("parqueadero").on("value", snap=>{
+ registros=[];
+ snap.forEach(d=>registros.push(d.val()));
+ pintar();
+});
+
+// REGISTRAR
+function registrar(){
+ if(!placa.value) return alert("Ingrese placa");
+
+ let data={
+  id:Date.now(),
+  ticket:Date.now().toString().slice(-6),
+  nombre:nombre.value,
+  placa:placa.value.toUpperCase(),
+  telefono:telefono.value,
+  torre:torre.value,
+  apto:apto.value,
+  guardaIngreso:guardaIngreso.value,
+  valorHora:Number(valorHora.value),
+  ingreso:new Date(),
+  estado:"activo"
+ };
+
+ db.ref("parqueadero/"+data.id).set(data);
+ limpiar();
+}
+
+// LIMPIAR
+function limpiar(){
+ nombre.value=""; placa.value="";
+ telefono.value=""; torre.value="";
+ apto.value=""; guardaIngreso.value="";
+}
+
+// PINTAR ACTIVOS
+function pintar(){
+ activos.innerHTML="";
+ registros.filter(r=>r.estado=="activo")
+ .forEach(r=>{
+  activos.innerHTML+=`
+  <div class="card">
+   <b>${r.placa}</b><br>
+   ${r.nombre}<br>
+   Ticket:${r.ticket}<br>
+   <button onclick="abrirSalida(${r.id})">Dar salida</button>
+  </div>`;
+ });
+}
+
+// ABRIR MODAL
+function abrirSalida(id){
+ actual = registros.find(x=>x.id===id);
+
+ infoSalida.innerHTML=`
+  Placa: ${actual.placa}<br>
+  Ingreso: ${new Date(actual.ingreso).toLocaleString()}
+ `;
+
+ guardaSalidaInput.value="";
+ opciones.style.display="none";
+
+ modalSalida.style.display="block";
+}
+
+// CERRAR
+function cerrarModal(){
+ modalSalida.style.display="none";
+}
+
+// CALCULAR COBRO
+function calcular(ingreso,valor){
+ let min=Math.floor((new Date()-new Date(ingreso))/60000);
+ if(min<=60) return 0;
+ let extra=min-60;
+ let horas=Math.ceil(extra/60);
+ return horas*valor;
+}
+
+// CONFIRMAR SALIDA
+function confirmarSalida(){
+
+ let guarda=guardaSalidaInput.value;
+ if(!guarda) return alert("Ingrese guarda");
+
+ actual.salida=new Date();
+ actual.guardaSalida=guarda;
+ actual.total=calcular(actual.ingreso,actual.valorHora);
+ actual.estado="finalizado";
+
+ db.ref("parqueadero/"+actual.id).set(actual);
+
+ infoSalida.innerHTML+=`<br><b>Total: $${actual.total}</b>`;
+
+ opciones.style.display="block";
+}
+
+// 🖨️ IMPRIMIR (RAWBT)
+function imprimir(){
+ let t=`
+ARRAYANES
+PARQUEADERO
+
+Ticket:${actual.ticket}
+Placa:${actual.placa}
+Total:$${actual.total}
+`;
+
+ window.location.href="rawbt:"+encodeURIComponent(t);
+}
+
+// 📲 WHATSAPP
+function whatsapp(){
+ let t=`Ticket ${actual.ticket} - ${actual.placa} Total $${actual.total}`;
+ window.open("https://wa.me/?text="+encodeURIComponent(t));
+}
+
+</script>
+
+</body>
+</html>
